@@ -10,9 +10,9 @@ import type { Locale } from "@/lib/config";
 export const REAUTH_MAX_AGE_MS = 10 * 60 * 1000;
 
 /**
- * Freshness is read from `session.user.last_sign_in_at`, which Supabase sets
- * server-side only when `verifyOtp` genuinely succeeds -- never from a value
- * the request body could assert. `now` is a parameter (not `Date.now()`
+ * Freshness is read from the `last_sign_in_at` that `getUser()` returns, which
+ * Supabase sets server-side only when `verifyOtp` genuinely succeeds -- never
+ * from the session cookie or a value the request body could assert. `now` is a parameter (not `Date.now()`
  * internally) so the caller controls it and this stays a pure function.
  */
 export function reauthIsFresh({
