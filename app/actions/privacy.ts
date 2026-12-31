@@ -116,10 +116,12 @@ export type DeleteAccountResult = { ok: true } | { ok: false; error: string };
  * The one sanctioned service-role code path in the product (Global
  * Constraints). Runs in a fixed order, and the order is load-bearing, not
  * cosmetic:
- *   1. Re-read the session; abort if absent.
- *   2. Require fresh re-authentication, proven server-side from the
- *      session's own last_sign_in_at -- never from anything the client
- *      asserts (see lib/domain/privacy.ts's reauthIsFresh).
+ *   1. Ask Supabase who this is with getUser(); abort if nobody. Not
+ *      getSession(): that returns the user object straight from the cookie,
+ *      unverified, and step 5 bypasses RLS.
+ *   2. Require fresh re-authentication, proven from that verified user's
+ *      last_sign_in_at -- never from anything the client asserts (see
+ *      lib/domain/privacy.ts's reauthIsFresh).
  *   3. Confirm the typed word, checked against the locale actually being
  *      shown (getLocale()), not a client-supplied one.
  *   4. Delete every storage object under `{userId}/` in the reports bucket,
@@ -134,11 +136,11 @@ export type DeleteAccountResult = { ok: true } | { ok: false; error: string };
 export async function deleteAccount(confirmationWord: string): Promise<DeleteAccountResult> {
   const supabase = await createServerSupabase();
   const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session) return { ok: false, error: "not_authenticated" };
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "not_authenticated" };
 
-  if (!reauthIsFresh({ lastSignInAt: session.user.last_sign_in_at, now: Date.now() })) {
+  if (!reauthIsFresh({ lastSignInAt: user.last_sign_in_at, now: Date.now() })) {
     return { ok: false, error: "reauth_required" };
   }
 
@@ -147,7 +149,7 @@ export async function deleteAccount(confirmationWord: string): Promise<DeleteAcc
     return { ok: false, error: "confirmation_mismatch" };
   }
 
-  const userId = session.user.id;
+  const userId = user.id;
 
   const { data: reports, error: reportsError } = await supabase
     .from("reports")

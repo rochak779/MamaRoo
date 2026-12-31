@@ -41,8 +41,9 @@ function fakeClient({
   };
 }
 
-const freshSession = (now: number) => ({
-  user: { id: "user-1", last_sign_in_at: new Date(now).toISOString() },
+const freshUser = (now: number) => ({
+  id: "user-1",
+  last_sign_in_at: new Date(now).toISOString(),
 });
 
 beforeEach(() => {
@@ -149,7 +150,7 @@ describe("deletePregnancyJourney", () => {
 
 describe("deleteAccount", () => {
   it("reports not authenticated when there is no session", async () => {
-    createServerSupabase.mockResolvedValue(fakeClient({ session: null }));
+    createServerSupabase.mockResolvedValue(fakeClient({ user: null }));
     const result = await deleteAccount("DELETE");
     expect(result).toEqual({ ok: false, error: "not_authenticated" });
   });
@@ -157,7 +158,7 @@ describe("deleteAccount", () => {
   it("rejects a session whose last_sign_in_at is older than the freshness bound", async () => {
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now);
-    createServerSupabase.mockResolvedValue(fakeClient({ session: freshSession(now - REAUTH_MAX_AGE_MS - 1) }));
+    createServerSupabase.mockResolvedValue(fakeClient({ user: freshUser(now - REAUTH_MAX_AGE_MS - 1) }));
 
     const result = await deleteAccount("DELETE");
     expect(result).toEqual({ ok: false, error: "reauth_required" });
@@ -165,7 +166,7 @@ describe("deleteAccount", () => {
   });
 
   it("rejects a session with no last_sign_in_at at all", async () => {
-    createServerSupabase.mockResolvedValue(fakeClient({ session: { user: { id: "user-1", last_sign_in_at: null } } }));
+    createServerSupabase.mockResolvedValue(fakeClient({ user: { id: "user-1", last_sign_in_at: null } }));
     const result = await deleteAccount("DELETE");
     expect(result).toEqual({ ok: false, error: "reauth_required" });
   });
@@ -177,16 +178,44 @@ describe("deleteAccount", () => {
     // session is rejected regardless of what's passed.
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now);
-    createServerSupabase.mockResolvedValue(fakeClient({ session: freshSession(now - REAUTH_MAX_AGE_MS - 1) }));
+    createServerSupabase.mockResolvedValue(fakeClient({ user: freshUser(now - REAUTH_MAX_AGE_MS - 1) }));
 
     const result = await deleteAccount("DELETE");
     expect(result).toEqual({ ok: false, error: "reauth_required" });
     vi.restoreAllMocks();
   });
 
+  it("acts on the user Supabase verified, not the one stored in the cookie", async () => {
+    const now = Date.now();
+    const deleteUser = vi.fn().mockResolvedValue({ error: null });
+    createServerSupabase.mockResolvedValue(
+      fakeClient({
+        session: { user: { ...freshUser(now), id: "someone-else" } },
+        user: freshUser(now),
+        tableImpls: { reports: { select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }) } },
+      }),
+    );
+    createAdminSupabase.mockReturnValue({ auth: { admin: { deleteUser } } });
+
+    expect(await deleteAccount("DELETE")).toEqual({ ok: true });
+    expect(deleteUser).toHaveBeenCalledExactlyOnceWith("user-1");
+  });
+
+  it("takes sign-in freshness from the verified user, not the cookie", async () => {
+    const now = Date.now();
+    createServerSupabase.mockResolvedValue(
+      fakeClient({
+        session: { user: freshUser(now) },
+        user: freshUser(now - REAUTH_MAX_AGE_MS - 60_000),
+      }),
+    );
+
+    expect(await deleteAccount("DELETE")).toEqual({ ok: false, error: "reauth_required" });
+  });
+
   it("rejects a confirmation word that doesn't match the locale actually shown", async () => {
     const now = Date.now();
-    createServerSupabase.mockResolvedValue(fakeClient({ session: freshSession(now) }));
+    createServerSupabase.mockResolvedValue(fakeClient({ user: freshUser(now) }));
     getLocale.mockResolvedValue("en");
 
     const result = await deleteAccount("wrong word");
@@ -198,7 +227,7 @@ describe("deleteAccount", () => {
     const storageRemove = vi.fn().mockResolvedValue({ error: null });
     createServerSupabase.mockResolvedValue(
       fakeClient({
-        session: freshSession(now),
+        user: freshUser(now),
         tableImpls: { reports: { select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }) } },
         storageRemove,
       }),
@@ -224,7 +253,7 @@ describe("deleteAccount", () => {
     });
     createServerSupabase.mockResolvedValue(
       fakeClient({
-        session: freshSession(now),
+        user: freshUser(now),
         tableImpls: {
           reports: { select: () => ({ eq: () => Promise.resolve({ data: [{ storage_path: "user-1/r1.jpg" }], error: null }) }) },
         },
@@ -246,7 +275,7 @@ describe("deleteAccount", () => {
     const deleteUser = vi.fn();
     createServerSupabase.mockResolvedValue(
       fakeClient({
-        session: freshSession(now),
+        user: freshUser(now),
         tableImpls: {
           reports: { select: () => ({ eq: () => Promise.resolve({ data: [{ storage_path: "user-1/r1.jpg" }], error: null }) }) },
         },
@@ -267,7 +296,7 @@ describe("deleteAccount", () => {
     const deleteUser = vi.fn().mockResolvedValue({ error: null });
     createServerSupabase.mockResolvedValue(
       fakeClient({
-        session: freshSession(now),
+        user: freshUser(now),
         tableImpls: { reports: { select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }) } },
         storageRemove,
       }),
