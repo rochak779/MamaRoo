@@ -132,7 +132,7 @@ describe("updatePregnancyInfo", () => {
     today: "1999-01-01",
   };
 
-  // The due date has to be in the future, so the clock is set to a day in this pregnancy.
+  // Due dates more than 14 days past are refused, so the clock is set to a day in this pregnancy.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-13T10:00:00Z"));
